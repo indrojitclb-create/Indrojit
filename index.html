@@ -9,6 +9,40 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- Google Firebase Cloud Database SDKs (Compat version for client-side GitHub Pages) -->
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+<script>
+  // Firebase configuration (updated)
+  const firebaseConfig = {
+    apiKey: "AIzaSyD-66AvPjq2nuRZjJHVMAzWlYapXE1C9g8",
+    authDomain: "indrojit-4b8cc.firebaseapp.com",
+    projectId: "indrojit-4b8cc",
+    storageBucket: "indrojit-4b8cc.firebasestorage.app",
+    messagingSenderId: "569578060149",
+    appId: "1:569578060149:web:c851a85bb528264c5c7b3c",
+    measurementId: "G-6ZB68XNCDS"
+  };
+  // Initialize Firebase
+  firebase.initializeApp(firebaseConfig);
+  // Anonymous sign‑in
+  firebase.auth().onAuthStateChanged(user => {
+    if (!user) {
+      firebase.auth().signInAnonymously().catch(err => console.error('Anonymous sign‑in error:', err));
+    } else {
+      const nameEl = document.getElementById('headerUserName');
+      if (nameEl) nameEl.textContent = 'অ্যানোনিমাস';
+      const levelEl = document.getElementById('headerUserLevel');
+      if (levelEl) levelEl.textContent = 'গেস্ট';
+    }
+  });
+  // Firestore reference
+  const db = firebase.firestore();
+  // Helper to sync submission
+  window.syncSubmissionToCloud = function(dataObj) {
+    db.collection('submissions').add(dataObj)
+      .then(() => console.log('Cloud submission successful'))
+      .catch(err => console.error('Cloud submission failed', err));
+  };
+</script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
   <style>
