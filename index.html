@@ -9,40 +9,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- Google Firebase Cloud Database SDKs (Compat version for client-side GitHub Pages) -->
-<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
-<script>
-  // Firebase configuration (updated)
-  const firebaseConfig = {
-    apiKey: "AIzaSyD-66AvPjq2nuRZjJHVMAzWlYapXE1C9g8",
-    authDomain: "indrojit-4b8cc.firebaseapp.com",
-    projectId: "indrojit-4b8cc",
-    storageBucket: "indrojit-4b8cc.firebasestorage.app",
-    messagingSenderId: "569578060149",
-    appId: "1:569578060149:web:c851a85bb528264c5c7b3c",
-    measurementId: "G-6ZB68XNCDS"
-  };
-  // Initialize Firebase
-  firebase.initializeApp(firebaseConfig);
-  // Anonymous sign‑in
-  firebase.auth().onAuthStateChanged(user => {
-    if (!user) {
-      firebase.auth().signInAnonymously().catch(err => console.error('Anonymous sign‑in error:', err));
-    } else {
-      const nameEl = document.getElementById('headerUserName');
-      if (nameEl) nameEl.textContent = 'অ্যানোনিমাস';
-      const levelEl = document.getElementById('headerUserLevel');
-      if (levelEl) levelEl.textContent = 'গেস্ট';
-    }
-  });
-  // Firestore reference
-  const db = firebase.firestore();
-  // Helper to sync submission
-  window.syncSubmissionToCloud = function(dataObj) {
-    db.collection('submissions').add(dataObj)
-      .then(() => console.log('Cloud submission successful'))
-      .catch(err => console.error('Cloud submission failed', err));
-  };
-</script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
   <style>
@@ -2041,14 +2007,14 @@
     // CENTRAL CLOUD DATABASE ENGINE (GOOGLE FIREBASE FIRESTORE)
     // ==========================================
     const STORAGE_KEY_FIREBASE = 'microfinance_firebase_config_v1';
-    const EMBEDDED_FIREBASE_CONFIG = {
+    let EMBEDDED_FIREBASE_CONFIG = {
       apiKey: "AIzaSyD-66AvPjq2nuRZjJHVMAzWlYapXE1C9g8",
       authDomain: "indrojit-4b8cc.firebaseapp.com",
       projectId: "indrojit-4b8cc",
       storageBucket: "indrojit-4b8cc.firebasestorage.app",
       messagingSenderId: "569578060149",
-      appId: "1:569578060149:web:e4a8070cfc4c73595c7b3c",
-      measurementId: "G-N0CZMN0BXJ"
+      appId: "1:569578060149:web:c851a85bb528264c5c7b3c",
+      measurementId: "G-6ZB68XNCDS"
     };
 
     let firebaseDb = null;
@@ -2101,7 +2067,9 @@
     }
 
     let isPersistenceAttempted = false;
-    let isListenersAttached = false;
+    let isAuthListenersAttached = false;
+    let isDataListenersAttached = false;
+    const cloudSubIdSet = new Set();
 
     function initFirebaseDatabase() {
       const cfg = getActiveFirebaseConfig();
@@ -2110,9 +2078,10 @@
         return;
       }
 
-      // If already initialized and connected, simply update UI status and return
+      // If already initialized and connected, ensure data listeners are attached once logged in
       if (firebaseDb && isFirebaseConnected) {
         updateCloudStatusUI(true, "সরাসরি ক্লাউড ডাটাবেসের সাথে সংযুক্ত", cfg.projectId);
+        setupCloudListeners();
         return;
       }
 
@@ -2141,6 +2110,7 @@
         console.error("Firebase initialization:", err);
         if (firebaseDb) {
           updateCloudStatusUI(true, "সরাসরি ক্লাউড ডাটাবেসের সাথে সংযুক্ত", cfg.projectId);
+          setupCloudListeners();
         } else {
           updateCloudStatusUI(false, "কানেকশন ত্রুটি: " + err.message);
         }
@@ -2154,129 +2124,133 @@
     let unsubscribeLeaves = null;
 
     function setupCloudListeners() {
-      if (!firebaseDb || isListenersAttached) return;
-      isListenersAttached = true;
+      if (!firebaseDb) return;
 
-      // 1. Listen to Master Config (branches, areas, regions, levels, questions, openingData)
-      unsubscribeConfig = firebaseDb.collection("app_config").doc("master").onSnapshot(doc => {
-        if (doc.exists) {
-          const data = doc.data();
-          
-          // Smart union merge: Never lose branches or areas
-          if (data.branches && data.branches.length > 0) {
-            const mergedB = Array.from(new Set([...(appState.branches || []), ...data.branches]));
-            appState.branches = mergedB;
-          }
-          if (data.areas && data.areas.length > 0) {
-            const mergedA = Array.from(new Set([...(appState.areas || []), ...data.areas]));
-            appState.areas = mergedA;
-          }
-          if (data.regions && data.regions.length > 0) {
-            const mergedR = Array.from(new Set([...(appState.regions || []), ...data.regions]));
-            appState.regions = mergedR;
-          }
-          if (data.levels && data.levels.length > 0) {
-            const lvlMap = new Map();
-            (data.levels || []).forEach(l => lvlMap.set(l.id, l));
-            (appState.levels || []).forEach(l => { if (!lvlMap.has(l.id)) lvlMap.set(l.id, l); });
-            appState.levels = Array.from(lvlMap.values()).sort((a,b) => a.id - b.id);
-          }
-          // Smart question merge by q.id: Custom questions are preserved across all devices!
-          if (data.questions && data.questions.length > 0) {
-            const qMap = new Map();
-            (data.questions || []).forEach(q => qMap.set(q.id, q));
-            (appState.questions || []).forEach(q => {
-              if (!qMap.has(q.id)) {
-                qMap.set(q.id, q);
-              }
-            });
-            appState.questions = Array.from(qMap.values());
-          }
-          if (data.openingData) {
-            appState.openingData = Object.assign({}, appState.openingData || {}, data.openingData);
-          }
+      // Auth & Master Config listeners attach once (needed for login screen too)
+      if (!isAuthListenersAttached) {
+        isAuthListenersAttached = true;
 
-          localStorage.setItem(STORAGE_KEY_APP, JSON.stringify(appState));
-          refreshActiveViews();
-          updateLastSyncTime();
-        } else {
-          // Auto seed config ONLY if Admin
-          const u = getLoggedInUser();
-          if (isHeadAdmin(u) || isCoAdmin(u)) {
-            syncMasterConfigToCloud();
-          }
-        }
-      }, err => {
-          console.error("Config sync error:", err);
-          if (err.code === 'permission-denied' || String(err).includes('insufficient permissions')) {
-            updateCloudStatusUI(false, "🔴 সার্ভার লকড (রুলস মেয়াদোত্তীর্ণ)");
-            showRulesExpiredBanner();
-          }
-        });
+        // 1. Listen to Master Config (branches, areas, regions, levels, questions, openingData)
+        unsubscribeConfig = firebaseDb.collection("app_config").doc("master").onSnapshot(doc => {
+          if (doc.exists) {
+            const data = doc.data();
+            
+            // Smart union merge: Never lose branches or areas
+            if (data.branches && data.branches.length > 0) {
+              const mergedB = Array.from(new Set([...(appState.branches || []), ...data.branches]));
+              appState.branches = mergedB;
+            }
+            if (data.areas && data.areas.length > 0) {
+              const mergedA = Array.from(new Set([...(appState.areas || []), ...data.areas]));
+              appState.areas = mergedA;
+            }
+            if (data.regions && data.regions.length > 0) {
+              const mergedR = Array.from(new Set([...(appState.regions || []), ...data.regions]));
+              appState.regions = mergedR;
+            }
+            if (data.levels && data.levels.length > 0) {
+              const lvlMap = new Map();
+              (data.levels || []).forEach(l => lvlMap.set(l.id, l));
+              (appState.levels || []).forEach(l => { if (!lvlMap.has(l.id)) lvlMap.set(l.id, l); });
+              appState.levels = Array.from(lvlMap.values()).sort((a,b) => a.id - b.id);
+            }
+            // Smart question merge by q.id: Custom questions are preserved across all devices!
+            if (data.questions && data.questions.length > 0) {
+              const qMap = new Map();
+              (data.questions || []).forEach(q => qMap.set(q.id, q));
+              (appState.questions || []).forEach(q => {
+                if (!qMap.has(q.id)) {
+                  qMap.set(q.id, q);
+                }
+              });
+              appState.questions = Array.from(qMap.values());
+            }
+            if (data.openingData) {
+              appState.openingData = Object.assign({}, appState.openingData || {}, data.openingData);
+            }
 
-      // 2. Listen to Users (Admin, Moderator, COs, BMs, AMs)
-      unsubscribeUsers = firebaseDb.collection("users").onSnapshot(snapshot => {
-        if (!snapshot.empty) {
-          const cloudUsers = [];
-          snapshot.forEach(doc => {
-            cloudUsers.push(doc.data());
+            localStorage.setItem(STORAGE_KEY_APP, JSON.stringify(appState));
+            refreshActiveViews();
+            updateLastSyncTime();
+          } else {
+            // Auto seed config ONLY if Admin
+            const u = getLoggedInUser();
+            if (isHeadAdmin(u) || isCoAdmin(u)) {
+              syncMasterConfigToCloud();
+            }
+          }
+        }, err => {
+            console.error("Config sync error:", err);
+            if (err.code === 'permission-denied' || String(err).includes('insufficient permissions')) {
+              updateCloudStatusUI(false, "🔴 সার্ভার লকড (রুলস মেয়াদোত্তীর্ণ)");
+              showRulesExpiredBanner();
+            }
           });
 
-          // Smart merge: Never lose existing active users if cloud returns partial list
-          const existingMap = new Map();
-          (appState.users || []).forEach(u => existingMap.set(u.id, u));
-          cloudUsers.forEach(u => existingMap.set(u.id, u));
+        // 2. Listen to Users (Admin, Moderator, COs, BMs, AMs)
+        unsubscribeUsers = firebaseDb.collection("users").onSnapshot(snapshot => {
+          if (!snapshot.empty) {
+            const cloudUsers = [];
+            snapshot.forEach(doc => {
+              cloudUsers.push(doc.data());
+            });
 
-          let mergedUsers = Array.from(existingMap.values());
-          let admin = mergedUsers.find(u => u.username === 'indrojit' || u.level === 0);
-          if (!admin) {
-            mergedUsers.unshift(defaultData.users[0]);
-            if (firebaseDb) firebaseDb.collection("users").doc(defaultData.users[0].id).set(defaultData.users[0]);
+            // Smart merge: Never lose existing active users if cloud returns partial list
+            const existingMap = new Map();
+            (appState.users || []).forEach(u => existingMap.set(u.id, u));
+            cloudUsers.forEach(u => existingMap.set(u.id, u));
+
+            let mergedUsers = Array.from(existingMap.values());
+            let admin = mergedUsers.find(u => u.username === 'indrojit' || u.level === 0);
+            if (!admin) {
+              mergedUsers.unshift(defaultData.users[0]);
+              if (firebaseDb) firebaseDb.collection("users").doc(defaultData.users[0].id).set(defaultData.users[0]);
+            }
+
+            appState.users = mergedUsers;
+            localStorage.setItem(STORAGE_KEY_APP, JSON.stringify(appState));
+            refreshActiveViews();
+            updateLastSyncTime();
           }
-
-          appState.users = mergedUsers;
-          localStorage.setItem(STORAGE_KEY_APP, JSON.stringify(appState));
-          refreshActiveViews();
-          updateLastSyncTime();
-        }
-      }, err => {
-        console.warn("Users sync note:", err);
-        if (err.code === 'resource-exhausted' || String(err).includes('Quota exceeded')) {
-          updateCloudStatusUI(false, "🟡 ক্লাউড কোটা পূর্ণ (অফলাইন মোড সচল)");
-          showQuotaExhaustedBanner();
-        }
-      });
-
-      // 3. Listen to Submissions (100% Free Spark Plan - Ultra-Low Quota Engine)
-      // Field staff only load their branch records (~10 reads), saving 97% quota so it NEVER exceeds 50,000!
-      const currentAuthUser = getLoggedInUser();
-      let subsQuery = firebaseDb.collection("submissions");
-
-      if (currentAuthUser && !isHeadAdmin(currentAuthUser) && !isCoAdmin(currentAuthUser) && currentAuthUser.branchName) {
-        subsQuery = subsQuery.where("branchName", "==", currentAuthUser.branchName).limit(100);
-      } else {
-        subsQuery = subsQuery.limit(150);
+        }, err => {
+          console.warn("Users sync note:", err);
+          if (err.code === 'resource-exhausted' || String(err).includes('Quota exceeded')) {
+            updateCloudStatusUI(false, "🟡 ক্লাউড কোটা পূর্ণ (অফলাইন মোড সচল)");
+            showQuotaExhaustedBanner();
+          }
+        });
       }
+
+      // Data listeners (submissions, notifications, leaves) only attach AFTER login to save quota
+      const currentAuthUser = getLoggedInUser();
+      if (!currentAuthUser || isDataListenersAttached) return;
+      isDataListenersAttached = true;
+
+      // 3. Listen to latest Submissions ordered by entryDate DESC (so today's reports always load on all devices!)
+      const subsQuery = firebaseDb.collection("submissions").orderBy("entryDate", "desc").limit(200);
 
       unsubscribeSubs = subsQuery.onSnapshot(snapshot => {
         if (!snapshot.empty) {
           const cloudSubs = [];
-          const cloudIdSet = new Set();
           snapshot.forEach(doc => {
             const d = doc.data();
-            cloudSubs.push(d);
-            cloudIdSet.add(d.id);
+            if (d && d.id) {
+              cloudSubs.push(d);
+              cloudSubIdSet.add(d.id);
+            }
           });
 
-          // Rogue write loop completely removed to protect 20,000 daily write limit!
-
-          // Smart merge: Keep existing cached submissions from other dates/branches so reports are never lost!
+          // Smart merge: Keep existing cached submissions from other dates so reports are never lost!
           const existingSubsMap = new Map();
           (appState.submissions || []).forEach(s => {
             if (s && s.id) existingSubsMap.set(s.id, s);
           });
           cloudSubs.forEach(s => {
-            existingSubsMap.set(s.id, s);
+            const prev = existingSubsMap.get(s.id);
+            // Only overwrite local copy if local copy does not have unsynced changes
+            if (!prev || !prev._pendingSync) {
+              existingSubsMap.set(s.id, s);
+            }
           });
 
           const mergedAll = Array.from(existingSubsMap.values());
@@ -2296,6 +2270,9 @@
         if (err.code === 'resource-exhausted' || String(err).includes('Quota exceeded')) {
           updateCloudStatusUI(false, "🟡 ক্লাউড কোটা সাময়িকভাবে পূর্ণ (লোকাল মোড সচল)");
           showQuotaExhaustedBanner();
+        } else if (err.code === 'permission-denied' || String(err).includes('insufficient permissions')) {
+          updateCloudStatusUI(false, "🔴 সার্ভার লকড (সিকিউরিটি রুলস ত্রুটি)");
+          showRulesExpiredBanner();
         }
       });
 
@@ -2354,7 +2331,7 @@
 
           isInitialNotificationLoadDone = true;
           updateNotificationBadge();
-      updateLeaveBadge();
+          updateLeaveBadge();
           const notifModal = document.getElementById('notificationsModal');
           if (notifModal && !notifModal.classList.contains('hidden')) {
             renderNotificationsList();
@@ -2411,32 +2388,101 @@
       }
     }
 
-    function syncSubmissionToCloud(sub) {
-      if (firebaseDb) {
-        firebaseDb.collection("submissions").doc(sub.id).set(sub).then(() => {
-          console.log("Cloud submission successful:", sub.id);
-          updateCloudStatusUI(true, "সরাসরি ক্লাউড ডাটাবেসের সাথে সংযুক্ত", firebaseDb.app.options.projectId);
-        }).catch(err => {
-          console.error("Cloud submission upload error:", err);
-          if (err.code === 'permission-denied' || String(err).includes('insufficient permissions')) {
-            updateCloudStatusUI(false, "🔴 ক্লাউড সার্ভার লকড! ফায়ারবেস সিকিউরিটি রুলসের মেয়াদ ২৩/১১/২০২৬ তারিখে শেষ হয়েছে।");
-            alert("⚠️ জরুরি ক্লাউড নোটিশ:\n\nআপনার রিপোর্টটি লোকাল ব্রাউজারে সংরক্ষিত হয়েছে, কিন্তু কেন্দ্রীয় ফায়ারবেস সার্ভারে জমা হয়নি!\n\nকারণ: ফায়ারবেস সিকিউরিটি রুলসের ৩০ দিনের মেয়াদ ২৩/১১/২০২৬ তারিখে শেষ হয়েছে।\n\nঅনুগ্রহ করে কেন্দ্রীয় এডমিনকে (ইন্দ্রজিৎ) ফায়ারবেস কনসোলে গিয়ে Rules আপডেট (Publish) করার জন্য বলুন।");
+    function sanitizeSubmissionForCloud(sub) {
+      const clean = {};
+      Object.keys(sub || {}).forEach(k => {
+        if (k === '_pendingSync' || sub[k] === undefined) return;
+        clean[k] = sub[k];
+      });
+      clean.userName = clean.userName || '';
+      clean.branchName = clean.branchName || '';
+      clean.areaName = clean.areaName || '';
+      clean.remarks = clean.remarks || '';
+      return clean;
+    }
+
+    function syncSubmissionToCloud(sub, showResultAlert = false) {
+      if (!firebaseDb) {
+        initFirebaseDatabase();
+      }
+      if (!firebaseDb) {
+        sub._pendingSync = true;
+        saveState();
+        updateCloudStatusUI(false, "🟡 ক্লাউড সংযুক্ত নয় (লোকাল মোডে সংরক্ষিত)");
+        if (showResultAlert) {
+          alert("⚠️ সতর্কবার্তা: ইন্টারনেট বা ক্লাউড ডাটাবেস সংযুক্ত না থাকায় ডাটা শুধুমাত্র আপনার ফোনে/কম্পিউটারে সংরক্ষিত হয়েছে, মূল সার্ভারে যায়নি।\n\nইন্টারনেট সংযোগ পেলে পুনরায় সিঙ্ক করুন।");
+        }
+        return Promise.resolve(false);
+      }
+
+      const cleanSub = sanitizeSubmissionForCloud(sub);
+      return firebaseDb.collection("submissions").doc(cleanSub.id).set(cleanSub).then(() => {
+        console.log("Cloud submission successful:", cleanSub.id);
+        delete sub._pendingSync;
+        cloudSubIdSet.add(cleanSub.id);
+        saveState();
+        updateCloudStatusUI(true, "সরাসরি ক্লাউড ডাটাবেসের সাথে সংযুক্ত", firebaseDb.app.options.projectId);
+        if (showResultAlert) {
+          alert("আপনার ডাটা সফল ভাবে সার্ভারে সাবমিট হয়েছে");
+          showToast("আপনার ডাটা সফল ভাবে সার্ভারে সাবমিট হয়েছে", "success");
+        }
+        return true;
+      }).catch(err => {
+        console.error("Cloud submission upload error:", err);
+        sub._pendingSync = true;
+        saveState();
+        if (err.code === 'permission-denied' || String(err).includes('insufficient permissions')) {
+          updateCloudStatusUI(false, "🔴 ক্লাউড সার্ভার লকড! ফায়ারবেস সিকিউরিটি রুলস আপডেট প্রয়োজন।");
+          if (showResultAlert) {
+            alert("⚠️ জরুরি ক্লাউড নোটিশ:\n\nআপনার রিপোর্টটি লোকাল ব্রাউজারে সংরক্ষিত হয়েছে, কিন্তু কেন্দ্রীয় ফায়ারবেস সার্ভারে জমা হয়নি!\n\nকারণ: ফায়ারবেস সিকিউরিটি রুলসে অনুমতি নেই (Permission Denied)।\n\nঅনুগ্রহ করে কেন্দ্রীয় এডমিনকে (ইন্দ্রজিৎ) ফায়ারবেস কনসোলে গিয়ে Rules আপডেট (Publish) করার জন্য বলুন।");
+          }
+        } else if (err.code === 'resource-exhausted' || String(err).includes('Quota exceeded')) {
+          updateCloudStatusUI(false, "🟡 ক্লাউড কোটা পূর্ণ (লোকাল মোড সচল)");
+          showQuotaExhaustedBanner();
+          if (showResultAlert) {
+            alert("⚠️ জরুরি নোটিশ (ফ্রি কোটা পূর্ণ):\n\nআপনার রিপোর্টটি আপনার ডিভাইসে নিরাপদে সংরক্ষিত হয়েছে, তবে আজকের ফ্রি Google Firebase সার্ভার কোটা শেষ হয়ে যাওয়ায় এই মুহূর্তে সার্ভারে আপলোড হয়নি।\n\nপ্রতিদিন দুপুর ২:০০ টায় কোটা রিসেট হওয়ার পর এডমিন প্যানেল থেকে বা পুনরায় সিঙ্ক করলে এটি সার্ভারে আপলোড হয়ে যাবে।");
+          } else {
+            showToast("সার্ভারের দৈনিক ফ্রি কোটা পূর্ণ! ডাটা ডিভাইসে সংরক্ষিত রয়েছে।", "warning");
+          }
+        } else {
+          if (showResultAlert) {
+            alert("⚠️ ক্লাউড আপলোড ত্রুটি: " + err.message + "\n\nআপনার রিপোর্টটি ডিভাইসে সংরক্ষিত হয়েছে। ইন্টারনেট ঠিক থাকলে পুনরায় চেষ্টা করুন।");
           } else {
             showToast("ক্লাউড সিঙ্ক সতর্কতা: " + err.message, "warning");
           }
-        });
-      }
+        }
+        return false;
+      });
     }
 
-    // Function to bulk sync all local submissions to cloud once rules are fixed
+    function syncPendingSubmissionsToCloud() {
+      if (!firebaseDb) return Promise.resolve(0);
+      const pending = (appState.submissions || []).filter(s => s && s.id && s._pendingSync);
+      if (pending.length === 0) return Promise.resolve(0);
+      let ok = 0;
+      return Promise.all(pending.map(s => {
+        const cleanSub = sanitizeSubmissionForCloud(s);
+        return firebaseDb.collection("submissions").doc(cleanSub.id).set(cleanSub)
+          .then(() => {
+            delete s._pendingSync;
+            cloudSubIdSet.add(cleanSub.id);
+            ok++;
+          }).catch(err => console.warn("Pending sync err:", err));
+      })).then(() => {
+        if (ok > 0) saveState();
+        return ok;
+      });
+    }
+
+    // Function to bulk sync only unsynced/pending local submissions to cloud (protects daily 20k write quota!)
     function syncAllSubmissionsToCloud() {
       if (!firebaseDb) {
         alert("ফায়ারবেস ডাটাবেস সংযুক্ত নেই!");
         return;
       }
-      const subs = appState.submissions || [];
+      const subs = (appState.submissions || []).filter(s => s && s.id && (s._pendingSync || !cloudSubIdSet.has(s.id)));
       if (subs.length === 0) {
-        alert("সিঙ্ক করার মতো কোনো লোকাল রিপোর্ট নেই।");
+        alert("সকল রিপোর্ট ইতিমধ্যেই ক্লাউড সার্ভারে সিঙ্ক করা আছে!");
         return;
       }
 
@@ -2449,19 +2495,28 @@
       let successCount = 0;
       let failCount = 0;
       let isPermissionBlocked = false;
+      let isQuotaBlocked = false;
 
       const batchPromises = subs.map(sub => {
-        return firebaseDb.collection("submissions").doc(sub.id).set(sub)
-          .then(() => { successCount++; })
+        const cleanSub = sanitizeSubmissionForCloud(sub);
+        return firebaseDb.collection("submissions").doc(cleanSub.id).set(cleanSub)
+          .then(() => {
+            delete sub._pendingSync;
+            cloudSubIdSet.add(cleanSub.id);
+            successCount++;
+          })
           .catch(err => {
             failCount++;
             if (err.code === 'permission-denied' || String(err).includes('insufficient permissions')) {
               isPermissionBlocked = true;
+            } else if (err.code === 'resource-exhausted' || String(err).includes('Quota exceeded')) {
+              isQuotaBlocked = true;
             }
           });
       });
 
       Promise.all(batchPromises).then(() => {
+        saveState();
         if (syncBtn) {
           syncBtn.disabled = false;
           syncBtn.textContent = "🔄 সকল রিপোর্ট ক্লাউডে সিঙ্ক করুন";
@@ -2469,9 +2524,13 @@
         if (isPermissionBlocked) {
           updateCloudStatusUI(false, "🔴 সার্ভার লকড! সিকিউরিটি রুলস মেয়াদোত্তীর্ণ।");
           alert("⚠️ ক্লাউড সিঙ্ক ব্যর্থ হয়েছে!\n\nফায়ারবেস সিকিউরিটি রুলস এখনও আপডেট করা হয়নি (Permission Denied)।\nদয়া করে Firebase Console এ গিয়ে Rules এ allow read, write: if true; লিখে Publish করুন।");
+        } else if (isQuotaBlocked) {
+          updateCloudStatusUI(false, "🟡 ক্লাউড কোটা পূর্ণ (লোকাল মোড সচল)");
+          showQuotaExhaustedBanner();
+          alert("⚠️ ক্লাউড সিঙ্ক আংশিক/স্থগিত!\n\nআজকের ফ্রি Firebase রাইট কোটা পূর্ণ হয়ে গেছে। দুপুর ২:০০ টার পর আবার চেষ্টা করুন।");
         } else {
           updateCloudStatusUI(true, "সরাসরি ক্লাউড ডাটাবেসের সাথে সংযুক্ত", firebaseDb.app.options.projectId);
-          alert(`🎉 সফলভাবে ${successCount} টি রিপোর্ট কেন্দ্রীয় সার্ভারে সিঙ্ক হয়েছে!${failCount > 0 ? ` (${failCount} টিতে ত্রুটি)` : ''}`);
+          alert(`🎉 সফলভাবে ${successCount} টি পেন্ডিং রিপোর্ট কেন্দ্রীয় সার্ভারে সিঙ্ক হয়েছে!${failCount > 0 ? ` (${failCount} টিতে ত্রুটি)` : ''}`);
         }
       });
     }
@@ -2530,27 +2589,38 @@
         return;
       }
 
-      showToast("ক্লাউড ডাটাবেসে ডাটা পাঠানো হচ্ছে...", "info");
+      showToast("ক্লাউড ডাটাবেসে পেন্ডিং ডাটা পাঠানো হচ্ছে...", "info");
 
       // 1. Sync master config
       syncMasterConfigToCloud();
-      // 2. Sync all users
-      syncAllUsersToCloud();
 
-      // 3. Sync all submissions with proper promise error handling
-      const subs = appState.submissions || [];
-      const promises = subs.map(s => firebaseDb.collection("submissions").doc(s.id).set(s, { merge: true }));
+      // 2. Only upload pending/unsynced submissions (do not re-upload thousands of old records!)
+      const subsToSync = (appState.submissions || []).filter(s => s && s.id && (s._pendingSync || !cloudSubIdSet.has(s.id)));
+      const promises = subsToSync.map(s => {
+        const cleanSub = sanitizeSubmissionForCloud(s);
+        return firebaseDb.collection("submissions").doc(cleanSub.id).set(cleanSub, { merge: true }).then(() => {
+          delete s._pendingSync;
+          cloudSubIdSet.add(cleanSub.id);
+        });
+      });
 
       Promise.all(promises).then(() => {
+        saveState();
         updateLastSyncTime();
         updateCloudStatusUI(true, "সরাসরি ক্লাউড ডাটাবেসের সাথে সংযুক্ত", firebaseDb.app.options.projectId);
-        alert("🎉 সফলভাবে " + subs.length + " টি রিপোর্ট এবং সকল কনফিগারেশন কেন্দ্রীয় সার্ভারে সংরক্ষিত হয়েছে!");
-        showToast("ক্লাউড ডাটাবেসে সকল তথ্য সফলভাবে সংরক্ষিত হয়েছে!", "success");
+        alert(subsToSync.length > 0
+          ? `🎉 সফলভাবে ${subsToSync.length} টি পেন্ডিং রিপোর্ট এবং কনফিগারেশন কেন্দ্রীয় সার্ভারে সংরক্ষিত হয়েছে!`
+          : "🎉 সকল রিপোর্ট ও কনফিগারেশন ইতিমধ্যেই কেন্দ্রীয় সার্ভারে সিঙ্ক করা আছে!");
+        showToast("ক্লাউড ডাটাবেসে তথ্য সফলভাবে সংরক্ষিত হয়েছে!", "success");
       }).catch(err => {
         console.error("Cloud bulk sync error:", err);
         if (err.code === 'permission-denied' || String(err).includes('insufficient permissions')) {
           updateCloudStatusUI(false, "🔴 সার্ভার লকড (রুলস মেয়াদোত্তীর্ণ)");
-          alert("🚨 ফায়ারবেস ক্লাউড সিকিউরিটি ত্রুটি!\n\nফায়ারবেস সিকিউরিটি রুলসের ৩০ দিনের মেয়াদ ২৩/১১/২০২৬ তারিখে শেষ হয়েছে।\n\nদয়া করে Firebase Console এ গিয়ে Firestore Database -> Rules এ allow read, write: if true; লিখে Publish করুন।");
+          alert("🚨 ফায়ারবেস ক্লাউড সিকিউরিটি ত্রুটি!\n\nদয়া করে Firebase Console এ গিয়ে Firestore Database -> Rules এ allow read, write: if request.time < timestamp.date(2030, 12, 31); লিখে Publish করুন।");
+        } else if (err.code === 'resource-exhausted' || String(err).includes('Quota exceeded')) {
+          updateCloudStatusUI(false, "🟡 ক্লাউড কোটা পূর্ণ (লোকাল মোড সচল)");
+          showQuotaExhaustedBanner();
+          alert("⚠️ আজকের ফ্রি Firebase কোটা পূর্ণ হয়ে গেছে! দুপুর ২:০০ টার পর আবার চেষ্টা করুন।");
         } else {
           alert("ডাটা আপলোডে সমস্যা: " + err.message);
         }
@@ -2616,9 +2686,10 @@
             const storageBucket = (jsonStr.match(/storageBucket["']?\s*:\s*["']([^"']+)["']/) || [])[1];
             const messagingSenderId = (jsonStr.match(/messagingSenderId["']?\s*:\s*["']([^"']+)["']/) || [])[1];
             const appId = (jsonStr.match(/appId["']?\s*:\s*["']([^"']+)["']/) || [])[1];
+            const measurementId = (jsonStr.match(/measurementId["']?\s*:\s*["']([^"']+)["']/) || [])[1];
 
             if (apiKey && projectId) {
-              return { apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId };
+              return { apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId, ...(measurementId ? { measurementId } : {}) };
             }
           }
         }
@@ -2644,7 +2715,7 @@
         EMBEDDED_FIREBASE_CONFIG = config;
 
         initFirebaseDatabase();
-        syncAllLocalDataToCloud();
+        syncPendingSubmissionsToCloud();
 
         closeCloudConfigModal();
         showToast("ক্লাউড ডাটাবেস কনফিগারেশন সফলভাবে সংরক্ষিত হয়েছে!", "🌐");
@@ -2664,7 +2735,7 @@
       let html = document.documentElement.outerHTML;
       const configString = JSON.stringify(cfg, null, 2);
       html = html.replace(
-        /let EMBEDDED_FIREBASE_CONFIG = null;/,
+        /(?:let|const)\s+EMBEDDED_FIREBASE_CONFIG\s*=\s*(?:\{[\s\S]*?\}|null);/,
         `let EMBEDDED_FIREBASE_CONFIG = ${configString};`
       );
 
@@ -3322,33 +3393,34 @@
       if (existingIdx !== -1) {
         const existing = appState.submissions[existingIdx];
         existing.answers = answers;
-        existing.remarks = remarks;
+        existing.remarks = remarks || '';
         existing.timestamp = new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' });
         existing.updatedAt = new Date().toISOString();
-        existing.branchName = user.branchName;
-        existing.areaName = user.areaName;
+        existing.branchName = user.branchName || '';
+        existing.areaName = user.areaName || '';
         existing.level = targetLevel;
-        existing.userName = user.name;
+        existing.userName = user.name || '';
+        existing._pendingSync = true;
         subToSave = existing;
       } else {
         subToSave = {
           id: "sub_" + Date.now(),
           userId: user.id,
-          userName: user.name,
+          userName: user.name || '',
           level: targetLevel,
-          branchName: user.branchName,
-          areaName: user.areaName,
+          branchName: user.branchName || '',
+          areaName: user.areaName || '',
           entryDate: selectedDate,
           timestamp: new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' }),
           answers: answers,
-          remarks: remarks,
-          createdAt: new Date().toISOString()
+          remarks: remarks || '',
+          createdAt: new Date().toISOString(),
+          _pendingSync: true
         };
         appState.submissions.unshift(subToSave);
       }
 
       saveState();
-      syncSubmissionToCloud(subToSave);
 
       closeDataConfirmSlideModal();
       pendingSubmission = null;
@@ -3359,9 +3431,8 @@
       if (postingDateElem) postingDateElem.value = new Date().toISOString().split('T')[0];
       renderQuestionsForm();
 
-      // Show user success message as requested
-      alert("আপনার ডাটা সফল ভাবে সাবমিট হয়েছে");
-      showToast("আপনার ডাটা সফল ভাবে সাবমিট হয়েছে", "success");
+      showToast("⏳ সার্ভারে ডাটা পাঠানো হচ্ছে...", "info");
+      syncSubmissionToCloud(subToSave, true);
     }
 
     function populateFilterDropdowns() {
@@ -5039,7 +5110,7 @@
 
       const isAdmin = isHeadAdmin(user) || isCoAdmin(user);
       appState.notifications.forEach(n => {
-        if (isAdmin || n.toUserId === user.id) {
+        if (!n.isRead && (isAdmin || n.toUserId === user.id)) {
           n.isRead = true;
           if (firebaseDb) {
             firebaseDb.collection("notifications").doc(n.id).set({ isRead: true }, { merge: true }).catch(console.error);
